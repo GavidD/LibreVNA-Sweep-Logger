@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.venv/
+build/
+dist/
+*.spec
+
+# recorded data
+sweeps_*.csv
+sweeps_*_meta.json
+*_meta.json
+
+# editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
