@@ -227,15 +227,18 @@ class TestEvents(TmpDirTest):
         rec, events = self.record(lines, max_sweeps=3, start=mark)
         rows = read_csv(rec.cfg.csv_path)
         hits = [r for r in rows if r["event"]]
-        self.assertEqual([r["event"] for r in hits], ["salt, 1 g", "event 2"])
+        # Points can arrive in one burst (common on Windows); then both land on one row.
+        labels = [lbl for r in hits for lbl in r["event"].split("; ")]
+        self.assertEqual(labels, ["salt, 1 g", "event 2"])
         ev = marked["ev"]
         self.assertGreaterEqual(float(hits[0]["t_rel_s"]), ev["t_rel_s"])
         prev = rows[rows.index(hits[0]) - 1]
-        self.assertLess(float(prev["t_rel_s"]), ev["t_rel_s"] + 0.002)
+        self.assertLessEqual(float(prev["t_rel_s"]), ev["t_rel_s"] + 1e-6)  # arrived before the press
         with open(os.path.splitext(rec.cfg.csv_path)[0] + "_meta.json") as f:
             meta = json.load(f)
         self.assertEqual(meta["events"][0]["label"], "salt, 1 g")
         self.assertEqual(meta["events"][0]["sweep"], int(hits[0]["sweep"]))
+        self.assertEqual(meta["events"][0]["point"], int(hits[0]["point"]))
         self.assertEqual(meta["notes"], "changed notes")
         self.assertIn("recording_end", meta)
         self.assertEqual([p["n"] for k, p in events if k == "event"][:1], [1])
