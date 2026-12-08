@@ -167,7 +167,9 @@ class TestRobustness(TmpDirTest):
         n2 = N_POINTS + 10
         rec = SweepRecorder(RecorderConfig(csv_path=os.path.join(self.tmp, "x.csv"),
                                            expected_points=N_POINTS, wait_for_new_sweep=False))
+        rec.t0_wall, rec.t0_perf = time.time(), 0.0   # normally set by run()
         rec._open_csv()
+        self.addCleanup(rec._close_csv)
         t = 0.0
 
         def feed(lines):
@@ -298,7 +300,11 @@ class TestWithFakeLibreVNA(TmpDirTest):
             time.sleep(0.5)
             rec.request_stop()
         elif mode == "force":
-            time.sleep(0.25)
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline and not (
+                    rec.sweeps_written >= 1 and rec._current is not None
+                    and len(rec._current.rows) >= 10):
+                time.sleep(0.001)
             rec.force_stop()
         rec.join(15)
         self.assertFalse(rec.is_alive())
