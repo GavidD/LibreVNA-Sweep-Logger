@@ -1,42 +1,54 @@
 # LibreVNA Sweep Logger — notes for Claude Code
 
-Windows GUI (tkinter) that records every LibreVNA sweep to CSV with a per-point timestamp.
+Windows GUI (tkinter) that records every LibreVNA sweep to CSV with a per-point timestamp and
+event markers. Used in a UBCO split-ring-resonator lab (S11/S21/S22 while adding salt; f0, Q_L,
+Q_0 and coupling analysed in Jupyter). Students with little coding experience run it.
 GitHub: https://github.com/GavidD/LibreVNA-Sweep-Logger (branch `main`).
 
 ## Layout
-- `vna_core.py` — no GUI code. `ScpiClient` (SCPI, port 19542), `parse_stream_object` / `probe_stream`
-  (newline-delimited JSON from the streaming servers 19000 raw / 19001 calibrated / 19002 de-embedded),
-  `RecorderConfig`, `SweepRecorder` (thread; groups points into sweeps by `pointNum` wrap, writes one
-  finished sweep at a time with flush + fsync).
-- `librevna_logger.py` — tkinter GUI (dark theme, canvas plots, Start/Stop, Connect/Test, SCPI read/apply).
-  Talks to the recorder thread through a queue. Settings saved to `~/.librevna_sweep_logger.json`.
-- `dev/fake_librevna.py` — simulated LibreVNA-GUI (SCPI + stream) for testing without hardware.
-- `dev/test_core.py` — end-to-end recorder tests against the fake server.
-- `dev/make_synthetic_csv.py` — synthetic resonator CSV for analysis work.
-- `docs/CSV_FORMAT.md`, `docs/ARCHITECTURE.md`, `docs/ANALYSIS.md` — format, design, analysis notes.
-- `build_windows.bat`, `.github/workflows/build-windows.yml` — PyInstaller one-file .exe; the workflow
-  builds on push/PR and attaches the .exe to a GitHub release on `v*` tags.
+- `vna_core.py` — no GUI code. `ScpiClient` (port 19542; a timeout closes the connection),
+  `parse_stream_object` (format checked against LibreVNA-GUI `streamingserver.cpp`),
+  `probe_stream`, `SweepRecorder` thread (groups points into sweeps by `pointNum` wrap, writes
+  one finished sweep at a time with flush + fsync, places event markers, writes the meta file).
+- `librevna_logger.py` — window. One worker thread runs all SCPI calls; SCPI polled every 3 s to
+  show the VNA's settings and detect changes while recording. Theme follows Windows light/dark.
+  Settings and a rotating log in `%APPDATA%\LibreVNA Sweep Logger`.
+- `tests/` — `python -m unittest discover tests -v`. `tests/golden/reference_v1.0.csv` was
+  recorded with the original v1.0 code; data columns must keep matching it.
+- `dev/fake_librevna.py` — simulated LibreVNA-GUI (SCPI + stream); `--no-cal`, `--points`.
+- `docs/QUICKSTART.md` (students), `README.md` (maintainers), `docs/CSV_FORMAT.md`,
+  `docs/ARCHITECTURE.md`, `docs/ANALYSIS.md`.
+- `build_windows.bat`, `.github/workflows/build-windows.yml` — tests, then PyInstaller one-file
+  exe; tag `vX.Y.Z` matching `APP_VERSION` publishes a release.
 
 ## Commands
-- Run: `python librevna_logger.py`
-- Tests: start `python dev/fake_librevna.py` in one terminal, then `python dev/test_core.py [out.csv] [limit|stop|learn|force]`
-- Fake VNA also works with the GUI: run it, then Connect to 127.0.0.1
-- Build .exe (Windows): `build_windows.bat`
+- Run: `python librevna_logger.py` (with `python dev/fake_librevna.py` for no hardware, host localhost)
+- Tests: `python -m unittest discover tests -v`
+- GUI screenshots on Linux: `xvfb-run` with a Python that has tkinter (`/usr/bin/python3.12` in the
+  cloud container after `apt-get install python3-tk`).
 
 ## CSV columns
 `sweep, point, timestamp, t_rel_s, t_in_sweep_s, frequency_Hz,` then for each S-parameter
-`<P>_re, <P>_im, <P>_dB, <P>_deg`, then `complete` (1 = full sweep, 0 = cut short by STOP NOW).
-Downstream analysis notebooks rely on these names; do not rename them.
+`<P>_re, <P>_im, <P>_dB, <P>_deg`, then `complete`, then `event` (added in 1.1.0).
+Downstream notebooks rely on these names and order: never rename or reorder; new columns go last.
 
-## Known gaps / unverified
-- The streaming JSON format was written from docs and not fully checked against LibreVNA source;
-  the parser accepts both a `measurements` dict and flat `S21_real`/`S21_imag` keys.
-- The GUI was only exercised with a stubbed tkinter; the .exe and the GitHub workflow were never run.
-- Real runs have since been recorded with it (e.g. Salt_20261201_120447.csv for the SRR salt series).
-- An earlier "stuck on waiting" report led to the diagnostics in `probe_stream`; the root cause was
-  never confirmed (likely the calibrated streaming server not enabled in Window → Preferences).
+## LibreVNA-GUI facts (from its source, 1.6.5)
+- Streaming servers are off by default and only start when LibreVNA-GUI starts.
+- The calibrated stream (19001) sends nothing unless a calibration is active
+  (`:VNA:CALibration:ACTIVE?` returns `None`).
+- Averaging N streams a running mean of the last N sweeps.
+- Unknown SCPI queries get no reply at all (only the ESR error bit is set).
+
+## Known gaps
+- Not run on real hardware since 1.1.0; the exe and GitHub workflow not yet run on Windows.
+- Changing the range (not the point count) mid-run is only marked by an event.
+- No automatic reconnect if LibreVNA-GUI restarts; recording stops cleanly.
 
 ## Conventions
-- Keep `vna_core.py` free of GUI imports so it stays testable headless.
+- Keep `vna_core.py` free of GUI imports.
+- Do not change how data is captured or computed without evidence and a golden-test check.
 - Timestamps: perf_counter at arrival, mapped once to wall clock at Start.
-- Never lose data: write per completed sweep, flush and fsync.
+- Never lose data: write per completed sweep, flush and fsync; never overwrite files
+  (exclusive create, ` (n)` suffix).
+- Messages to the user say what happened and what to do next; details go to the log file.
+- Ask before pushing to GitHub or creating tags/releases.

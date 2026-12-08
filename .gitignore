@@ -15,3 +15,6 @@ sweeps_*_meta.json
 .idea/
 .DS_Store
 Thumbs.db
+
+# logs
+*.log

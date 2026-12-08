@@ -1,17 +1,20 @@
 @echo off
-REM Builds LibreVNA_Sweep_Logger.exe (single file, no console) with PyInstaller.
-REM Needs Python 3.9+ from python.org (tick "tcl/tk and IDLE" - it is on by default).
+REM Builds dist\LibreVNA_Sweep_Logger.exe (one file, no console window).
+REM Needs Python 3.9 or newer from python.org with "tcl/tk and IDLE" ticked (the default).
 setlocal
 cd /d "%~dp0"
 
 set "PY=python"
 where py >nul 2>&1 && set "PY=py -3"
 
+echo Running tests...
+%PY% -m unittest discover tests || goto :fail
+
 echo Creating build environment...
 %PY% -m venv .venv || goto :fail
 call .venv\Scripts\activate.bat || goto :fail
 python -m pip install --upgrade pip >nul
-python -m pip install pyinstaller || goto :fail
+python -m pip install -r requirements.txt || goto :fail
 
 echo Building...
 pyinstaller --noconfirm --clean --onefile --windowed ^
@@ -20,12 +23,12 @@ pyinstaller --noconfirm --clean --onefile --windowed ^
   librevna_logger.py || goto :fail
 
 echo.
-echo Done:  %~dp0dist\LibreVNA_Sweep_Logger.exe
+echo Done: %~dp0dist\LibreVNA_Sweep_Logger.exe
 pause
 exit /b 0
 
 :fail
 echo.
-echo Build FAILED - see messages above.
+echo Build FAILED - see the messages above.
 pause
 exit /b 1

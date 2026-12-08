@@ -5,8 +5,12 @@
 ```python
 import numpy as np, pandas as pd
 
-df = pd.read_csv("sweeps_20261124_101500.csv", parse_dates=["timestamp"])
-df = df[df["complete"] == 1]                       # drop sweeps cut short by STOP NOW
+df = pd.read_csv("sweeps_20261124_101500.csv", parse_dates=["timestamp"],
+                 dtype={"event": "string"})
+if "event" not in df:                              # files from version 1.0
+    df["event"] = pd.Series(pd.NA, index=df.index, dtype="string")
+events = df.loc[df["event"].notna(), ["sweep", "t_rel_s", "event"]]
+df = df[df["complete"] == 1]                       # drop sweeps cut short or missing points
 sweeps = {k: g.sort_values("point") for k, g in df.groupby("sweep")}
 
 g = sweeps[1]
@@ -53,4 +57,21 @@ If every sweep uses the same frequency grid, stack S21 into a 2D array and use `
 
 ## Splitting a run into steps
 
-To label sweeps by an event (a salt addition, a temperature change), note the time in minutes since Start in your lab book and select sweeps with `res["t_s"] / 60`. Average only the last few minutes of each step so the data has settled.
+Events marked during the run (a salt addition, a temperature change) are in the `event` column,
+on the first point after the button was pressed, and in the meta file. Number the steps by
+counting events up to each sweep:
+
+```python
+ev_t = events["t_rel_s"].to_numpy()
+res["step"] = np.searchsorted(ev_t, res["t_s"], side="right")   # 0 before the first event
+```
+
+Average only the last few minutes of each step so the data has settled. An event that starts
+with `settings changed:` was added by the logger itself; sweeps on either side of it may have a
+different frequency grid.
+
+## Averaging
+
+If LibreVNA-GUI averaging was above 1 (`vna_settings.averages` in the meta file), each recorded
+sweep is the running mean of the last N sweeps, so a sudden change shows up spread over N sweeps
+and consecutive sweeps are not independent.
